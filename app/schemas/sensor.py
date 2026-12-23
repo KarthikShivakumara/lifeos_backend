@@ -14,6 +14,10 @@ class SensorDataCreate(BaseModel):
     recorded_at: datetime | None = None
 
 
+class SensorBatchCreate(BaseModel):
+    readings: list[SensorDataCreate]
+
+
 class SensorDataRead(ORMModel):
     id: str
     user_id: str

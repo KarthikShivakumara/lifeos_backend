@@ -1,9 +1,13 @@
 import json
 import logging
+import threading
 from datetime import datetime, timedelta
 from typing import Any
 import numpy as np
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+
+_baseline_lock = threading.Lock()
 
 from app.models.adaptive import HealthEvent, UserBaseline
 from app.models.health_assessment import HealthAssessment
@@ -100,7 +104,10 @@ def _extract_metric_time_series(db: Session, user_id: str, metric: str) -> list[
     return points
 
 
-def calculate_metric_baseline(points: list[tuple[datetime, float]]) -> dict[str, Any]:
+from app.services.adaptive.metric_config import evaluate_metric_trend
+
+
+def calculate_metric_baseline(points: list[tuple[datetime, float]], metric: str = "") -> dict[str, Any]:
     if not points:
         return {
             "baseline_value": 0.0,
@@ -131,18 +138,11 @@ def calculate_metric_baseline(points: list[tuple[datetime, float]]) -> dict[str,
     std_dev = float(np.std(vals)) if len(vals) > 1 else 0.0
     current_dev = float(last_val - r_30d)
 
-    # Trend calculation
+    # Metric-aware trend calculation distinguishing directionality and reference ranges
     if len(vals) < 3:
         trend = "INSUFFICIENT_DATA"
     else:
-        diff = r_7d - r_30d
-        rel_diff = diff / (r_30d + 1e-5)
-        if abs(rel_diff) < 0.03:
-            trend = "STABLE"
-        elif rel_diff > 0.03:
-            trend = "IMPROVING"
-        else:
-            trend = "DECLINING"
+        trend = evaluate_metric_trend(metric, r_7d, r_30d)
 
     consistency_score = min(1.0, len(points) / 10.0)
 
@@ -161,50 +161,55 @@ def calculate_metric_baseline(points: list[tuple[datetime, float]]) -> dict[str,
 
 def calculate_and_update_baselines(db: Session, user_id: str) -> list[UserBaseline]:
     """Recalculates rolling 7-day/30-day baselines for all 14 metrics."""
-    updated_baselines: list[UserBaseline] = []
+    with _baseline_lock:
+        updated_baselines: list[UserBaseline] = []
 
-    for metric in SUPPORTED_METRICS:
-        points = _extract_metric_time_series(db, user_id, metric)
-        stats = calculate_metric_baseline(points)
+        for metric in SUPPORTED_METRICS:
+            points = _extract_metric_time_series(db, user_id, metric)
+            stats = calculate_metric_baseline(points, metric=metric)
 
-        existing = (
-            db.query(UserBaseline)
-            .filter(UserBaseline.user_id == user_id, UserBaseline.metric == metric)
-            .first()
-        )
-        if existing:
-            existing.baseline_value = stats["baseline_value"]
-            existing.rolling_7_day_avg = stats["rolling_7_day_avg"]
-            existing.rolling_30_day_avg = stats["rolling_30_day_avg"]
-            existing.min_value = stats["min_value"]
-            existing.max_value = stats["max_value"]
-            existing.std_deviation = stats["std_deviation"]
-            existing.current_deviation = stats["current_deviation"]
-            existing.trend = stats["trend"]
-            existing.consistency_score = stats["consistency_score"]
-            existing.last_updated = datetime.utcnow()
-            ub = existing
-        else:
-            ub = UserBaseline(
-                user_id=user_id,
-                metric=metric,
-                baseline_value=stats["baseline_value"],
-                rolling_7_day_avg=stats["rolling_7_day_avg"],
-                rolling_30_day_avg=stats["rolling_30_day_avg"],
-                min_value=stats["min_value"],
-                max_value=stats["max_value"],
-                std_deviation=stats["std_deviation"],
-                current_deviation=stats["current_deviation"],
-                trend=stats["trend"],
-                consistency_score=stats["consistency_score"],
+            existing = (
+                db.query(UserBaseline)
+                .filter(UserBaseline.user_id == user_id, UserBaseline.metric == metric)
+                .first()
             )
-            db.add(ub)
+            if existing:
+                existing.baseline_value = stats["baseline_value"]
+                existing.rolling_7_day_avg = stats["rolling_7_day_avg"]
+                existing.rolling_30_day_avg = stats["rolling_30_day_avg"]
+                existing.min_value = stats["min_value"]
+                existing.max_value = stats["max_value"]
+                existing.std_deviation = stats["std_deviation"]
+                existing.current_deviation = stats["current_deviation"]
+                existing.trend = stats["trend"]
+                existing.consistency_score = stats["consistency_score"]
+                existing.last_updated = datetime.utcnow()
+                ub = existing
+            else:
+                ub = UserBaseline(
+                    user_id=user_id,
+                    metric=metric,
+                    baseline_value=stats["baseline_value"],
+                    rolling_7_day_avg=stats["rolling_7_day_avg"],
+                    rolling_30_day_avg=stats["rolling_30_day_avg"],
+                    min_value=stats["min_value"],
+                    max_value=stats["max_value"],
+                    std_deviation=stats["std_deviation"],
+                    current_deviation=stats["current_deviation"],
+                    trend=stats["trend"],
+                    consistency_score=stats["consistency_score"],
+                )
+                db.add(ub)
 
-        updated_baselines.append(ub)
+            updated_baselines.append(ub)
 
-    db.commit()
-    logger.info(f"Updated baselines for user {user_id} across {len(SUPPORTED_METRICS)} metrics.")
-    return updated_baselines
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            return db.query(UserBaseline).filter(UserBaseline.user_id == user_id).all()
+        logger.info(f"Updated baselines for user {user_id} across {len(SUPPORTED_METRICS)} metrics.")
+        return updated_baselines
 
 
 def get_user_baselines(db: Session, user_id: str) -> list[UserBaseline]:

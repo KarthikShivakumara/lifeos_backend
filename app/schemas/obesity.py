@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 
@@ -24,7 +24,7 @@ class ObesityPredictionRequest(BaseModel):
 class ObesityPredictionResponse(BaseModel):
     disease: str = "obesity"
     risk_score: float = Field(..., ge=0.0, le=1.0, description="Calibrated risk probability score [0.0 - 1.0]")
-    risk_level: Literal["low", "moderate", "high"] = Field(..., description="Prototype risk band")
+    risk_level: Literal["low", "moderate", "high", "very_high"] = Field(..., description="Project risk band")
     threshold: float = Field(0.50, description="Operating threshold (0.50)")
     prediction: int = Field(..., description="Binary prediction (0 = Low/Normal Risk, 1 = Elevated Risk)")
     model: str = "LightGBM"
@@ -36,16 +36,18 @@ class ObesityFeatureContribution(BaseModel):
     contribution: float
     direction: Literal["increases_risk", "decreases_risk"]
     human_readable: str
+    actual_value: Any | None = None
 
 
 class ObesityExplanationResponse(BaseModel):
     disease: str = "obesity"
     risk_score: float
-    risk_level: Literal["low", "moderate", "high"]
+    risk_level: Literal["low", "moderate", "high", "very_high"]
     threshold: float = 0.50
     prediction: int
     model: str = "LightGBM"
     model_version: str = "1.0.0"
+    base_value: float | None = None
     top_contributors: list[ObesityFeatureContribution]
 
 

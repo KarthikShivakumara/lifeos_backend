@@ -182,9 +182,25 @@ class StressWellnessService:
         )
         stress_lvl = self.classify_stress_level(stress_idx)
 
+        # Ensure strictly monotonic created_at ordering per user across back-to-back inserts
+        now_utc = datetime.now(timezone.utc)
+        latest_existing = (
+            db.query(StressCheckin)
+            .filter(StressCheckin.user_id == user_id)
+            .order_by(desc(StressCheckin.created_at))
+            .first()
+        )
+        if latest_existing and latest_existing.created_at is not None:
+            latest_ts = latest_existing.created_at
+            if latest_ts.tzinfo is None:
+                latest_ts = latest_ts.replace(tzinfo=timezone.utc)
+            if now_utc <= latest_ts:
+                now_utc = latest_ts + timedelta(microseconds=1)
+
         # Create immutable checkin record
         record = StressCheckin(
             user_id=user_id,
+            created_at=now_utc,
             perceived_stress=payload.perceived_stress,
             overwhelm=payload.overwhelm,
             difficulty_relaxing=payload.difficulty_relaxing,
@@ -358,6 +374,8 @@ class StressWellnessService:
             .limit(limit)
             .all()
         )
+
+
         results = []
         for r in records:
             recs = StressRecommendationService.get_recommendation_strings(

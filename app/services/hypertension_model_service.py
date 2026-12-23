@@ -18,6 +18,7 @@ from app.schemas.hypertension import (
     HypertensionPredictionRequest,
     HypertensionPredictionResponse,
 )
+from app.core.risk_config import classify_risk_score
 
 
 logger = logging.getLogger("lifeos.hypertension_service")
@@ -164,14 +165,7 @@ class HypertensionModelService:
             probs = self.calibrated_model.predict_proba(X_trans)[:, 1]
             risk_score = round(float(probs[0]), 4)
             prediction = int(risk_score >= self.threshold)
-
-            # Prototype risk bands
-            if risk_score < 0.30:
-                risk_level = "low"
-            elif risk_score < self.threshold:
-                risk_level = "moderate"
-            else:
-                risk_level = "high"
+            risk_level = classify_risk_score(risk_score)
 
             return HypertensionPredictionResponse(
                 disease="hypertension",
@@ -194,24 +188,34 @@ class HypertensionModelService:
         df = self.prepare_input_dataframe(req)
 
         top_contributors: list[HypertensionFeatureContribution] = []
+        base_val: float | None = None
 
         if self.imputer is not None and self.explainer is not None:
             try:
                 X_trans = self.imputer.transform(df)
                 shap_vals = self.explainer.shap_values(X_trans)[0]
 
-                # Pair feature names with SHAP values
-                pairs = sorted(zip(self.feature_cols, shap_vals), key=lambda x: abs(x[1]), reverse=True)
+                if hasattr(self.explainer, "expected_value"):
+                    ev = self.explainer.expected_value
+                    base_val = round(float(ev[1] if isinstance(ev, (list, np.ndarray)) and len(ev) > 1 else (ev[0] if isinstance(ev, (list, np.ndarray)) else ev)), 4)
 
-                for feat_name, val in pairs[:5]:
+                # Pair feature names with SHAP values and actual input values
+                pairs = sorted(zip(self.feature_cols, shap_vals, df.iloc[0].values), key=lambda x: abs(x[1]), reverse=True)
+
+                for feat_name, val, raw_val in pairs[:5]:
+                    if hasattr(raw_val, "item"):
+                        raw_val = raw_val.item()
+                    elif pd.isna(raw_val):
+                        raw_val = None
+
                     contrib_val = round(float(val), 4)
                     direction = "increases_risk" if contrib_val > 0 else "decreases_risk"
                     display_name = FEATURE_NAME_MAP.get(feat_name, feat_name)
 
                     if direction == "increases_risk":
-                        human_msg = f"{display_name} contributed significantly to increasing the model's estimated risk score."
+                        human_msg = f"{display_name} ({raw_val}) contributed significantly to increasing the model's estimated risk score (attribution: {contrib_val:+.4f})."
                     else:
-                        human_msg = f"{display_name} contributed to lowering the model's estimated risk score."
+                        human_msg = f"{display_name} ({raw_val}) contributed to lowering the model's estimated risk score (attribution: {contrib_val:+.4f})."
 
                     top_contributors.append(
                         HypertensionFeatureContribution(
@@ -219,6 +223,7 @@ class HypertensionModelService:
                             contribution=contrib_val,
                             direction=direction,
                             human_readable=human_msg,
+                            actual_value=raw_val,
                         )
                     )
             except Exception as err:
@@ -232,6 +237,7 @@ class HypertensionModelService:
             prediction=pred_resp.prediction,
             model=pred_resp.model,
             model_version=pred_resp.model_version,
+            base_value=base_val,
             top_contributors=top_contributors,
         )
 

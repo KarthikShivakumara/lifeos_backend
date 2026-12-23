@@ -13,31 +13,24 @@ from app.schemas.risk_fusion import (
 
 logger = logging.getLogger("lifeos.risk_fusion_service")
 
-DISEASE_DISPLAY_NAMES = {
-    "heart": "Heart Disease",
-    "heart_disease": "Heart Disease",
-    "diabetes": "Diabetes",
-    "hypertension": "Hypertension",
-    "obesity": "Obesity",
-}
+from app.core.risk_config import (
+    CLINICAL_DISCLAIMER,
+    DEFAULT_DISEASE_WEIGHTS,
+    DISEASE_DISPLAY_NAMES,
+    HIGH_RISK_ALERT_THRESHOLD,
+    classify_risk_score,
+)
+from app.schemas.risk_fusion import (
+    DiseaseInputItem,
+    RankedDiseaseItem,
+    RiskFusionRequest,
+    RiskFusionResponse,
+)
 
-DEFAULT_DISEASE_WEIGHTS = {
-    "heart": 0.25,
-    "diabetes": 0.25,
-    "hypertension": 0.25,
-    "obesity": 0.25,
-}
+logger = logging.getLogger("lifeos.risk_fusion_service")
 
-
-def classify_risk_level(score: float) -> str:
-    if score < 0.30:
-        return "low"
-    elif score < 0.60:
-        return "moderate"
-    elif score < 0.80:
-        return "high"
-    else:
-        return "very_high"
+# Alias for backward compatibility
+classify_risk_level = classify_risk_score
 
 
 class RiskFusionService:
@@ -66,13 +59,14 @@ class RiskFusionService:
             "diabetes": request.diabetes,
             "hypertension": request.hypertension,
             "obesity": request.obesity,
+            "stroke": request.stroke,
+            "ckd": request.ckd,
         }
 
         evaluated_items: list[dict[str, Any]] = []
         top_contributors_by_disease: dict[str, list[dict[str, Any]]] = {}
         missing_diseases: list[str] = []
 
-        total_weighted_norm_risk = 0.0
         total_applied_weight = 0.0
 
         for key, item in inputs.items():
@@ -81,17 +75,13 @@ class RiskFusionService:
                 continue
 
             disease_key = item.disease.lower()
-            if disease_key not in DISEASE_DISPLAY_NAMES:
-                disease_key = key
-
-            disp_name = DISEASE_DISPLAY_NAMES.get(disease_key, disease_key.title())
+            disp_name = DISEASE_DISPLAY_NAMES.get(disease_key, DISEASE_DISPLAY_NAMES.get(key, key.title()))
 
             norm_risk = self.normalize_risk(item.risk_score)
             risk_pct = round(norm_risk * 100.0, 2)
             r_level = classify_risk_level(norm_risk)
 
             weight = self.disease_weights.get(key, 0.25)
-            total_weighted_norm_risk += norm_risk * weight
             total_applied_weight += weight
 
             eval_dict = {
@@ -104,6 +94,8 @@ class RiskFusionService:
                 "threshold": round(float(item.threshold), 2),
                 "model": item.model,
                 "prediction": item.prediction,
+                "weight": weight,
+                "status": "executed",
             }
             evaluated_items.append(eval_dict)
 
@@ -127,10 +119,23 @@ class RiskFusionService:
                 multiple_very_high_risk=False,
                 top_contributors_by_disease={},
                 available_diseases_count=0,
-                missing_diseases=["heart", "diabetes", "hypertension", "obesity"],
+                total_models_count=6,
+                evaluated_models_ratio="0 / 6",
+                missing_diseases=["heart", "diabetes", "hypertension", "obesity", "stroke", "ckd"],
+                has_high_risk_condition=False,
+                high_priority_alert=None,
+                disclaimer=CLINICAL_DISCLAIMER,
             )
 
-        # Calculate Overall Health Risk Score
+        # Calculate exact weighted contributions and overall risk
+        total_weighted_norm_risk = 0.0
+        for item_dict in evaluated_items:
+            norm_w = item_dict["weight"] / total_applied_weight if total_applied_weight > 0 else 0.0
+            item_dict["normalized_weight"] = round(norm_w, 4)
+            contrib = norm_w * item_dict["normalized_risk"]
+            item_dict["weighted_contribution_percentage"] = round(contrib * 100.0, 2)
+            total_weighted_norm_risk += item_dict["normalized_risk"] * item_dict["weight"]
+
         overall_risk_score = round(total_weighted_norm_risk / total_applied_weight, 4) if total_applied_weight > 0 else 0.0
         overall_risk_pct = round(overall_risk_score * 100.0, 2)
         overall_risk_level = classify_risk_level(overall_risk_score)
@@ -147,7 +152,7 @@ class RiskFusionService:
             r_level = eval_item["risk_level"]
             d_name = eval_item["disease"]
 
-            if r_level in ["high", "very_high"]:
+            if r_level in ["high", "very_high"] or eval_item["normalized_risk"] >= HIGH_RISK_ALERT_THRESHOLD:
                 high_risk_diseases.append(d_name)
             if r_level == "very_high":
                 very_high_risk_diseases.append(d_name)
@@ -163,10 +168,33 @@ class RiskFusionService:
                     risk_level=r_level,
                     threshold=eval_item["threshold"],
                     model=eval_item["model"],
+                    weight=eval_item["weight"],
+                    normalized_weight=eval_item["normalized_weight"],
+                    weighted_contribution_percentage=eval_item["weighted_contribution_percentage"],
+                    status=eval_item["status"],
                 )
             )
 
         top_priority = ranked_items[0]
+        has_high_risk = len(high_risk_diseases) > 0
+
+        # Generate prominent, non-diagnostic priority alert if any condition is elevated
+        high_priority_alert: str | None = None
+        if has_high_risk:
+            elevated_names = [r.display_name for r in ranked_items if r.disease in high_risk_diseases]
+            if len(elevated_names) == 1:
+                elevated_str = f"the {elevated_names[0]} model produced an elevated screening indicator of {top_priority.risk_percentage:.1f}%"
+            elif len(elevated_names) == 2:
+                elevated_str = f"the {elevated_names[0]} and {elevated_names[1]} models produced elevated screening indicators (highest: {top_priority.risk_percentage:.1f}%)"
+            else:
+                elevated_str = f"the {', '.join(elevated_names[:-1])}, and {elevated_names[-1]} models produced elevated screening indicators (highest: {top_priority.risk_percentage:.1f}%)"
+
+            high_priority_alert = (
+                f"Attention: Although the overall composite screening risk is {overall_risk_level.title()} ({overall_risk_pct}%), "
+                f"{elevated_str}. Individual disease-specific indicators require direct attention and review."
+            )
+
+        ratio_str = f"{len(evaluated_items)} / 6"
 
         return RiskFusionResponse(
             overall_risk_score=overall_risk_score,
@@ -183,7 +211,12 @@ class RiskFusionService:
             multiple_very_high_risk=len(very_high_risk_diseases) >= 2,
             top_contributors_by_disease=top_contributors_by_disease,
             available_diseases_count=len(evaluated_items),
+            total_models_count=6,
+            evaluated_models_ratio=ratio_str,
             missing_diseases=missing_diseases,
+            has_high_risk_condition=has_high_risk,
+            high_priority_alert=high_priority_alert,
+            disclaimer=CLINICAL_DISCLAIMER,
         )
 
 

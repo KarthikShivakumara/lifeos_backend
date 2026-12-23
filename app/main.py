@@ -36,7 +36,7 @@ settings = get_settings()
 
 # Simple in-memory rate limiting tracker (IP -> timestamps list)
 RATE_LIMIT_STORE: dict[str, list[float]] = defaultdict(list)
-RATE_LIMIT_MAX_REQUESTS = 60  # max 60 requests per minute per IP
+RATE_LIMIT_MAX_REQUESTS = 300  # max 300 requests per minute per IP
 RATE_LIMIT_WINDOW_SECONDS = 60
 
 
@@ -109,6 +109,10 @@ app.add_middleware(
 # 2. Security Headers & Rate Limiting Middleware
 @app.middleware("http")
 async def security_and_rate_limit_middleware(request: Request, call_next):
+    # Skip rate limiting for OPTIONS preflight requests
+    if request.method == "OPTIONS":
+        return await call_next(request)
+
     # Rate limit check for auth & assistant endpoints (supports reverse proxy X-Forwarded-For header)
     forwarded_for = request.headers.get("x-forwarded-for")
     if forwarded_for:

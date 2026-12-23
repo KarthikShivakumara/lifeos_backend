@@ -130,7 +130,7 @@ class MonthlyHealthReportResponse(BaseModel):
     clinical_changes: dict[str, Any]
     wellness_changes: dict[str, Any]
     consistency_score: float
-    recommendation_adherence_rate: float
+    recommendation_adherence_rate: float | None = None
     key_focus_areas: list[str]
     summary_text: str
     disclaimer: str

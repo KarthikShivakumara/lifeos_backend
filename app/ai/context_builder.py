@@ -81,9 +81,10 @@ class ContextBuilder:
             ("ckd", "Chronic Kidney Disease"),
         ]:
             d_res = dis.get(k)
-            if d_res:
-                pred = d_res.get("prediction") if isinstance(d_res, dict) else None
-                score = d_res.get("risk_score") if isinstance(d_res, dict) else (pred.get("risk_score") if isinstance(pred, dict) else None)
+            if d_res and isinstance(d_res, dict):
+                pred = d_res.get("prediction")
+                inner = pred if isinstance(pred, dict) else d_res
+                score = inner.get("risk_score") if isinstance(inner, dict) else None
                 if score is not None:
                     disease_risks[name] = float(score) * 100.0
 

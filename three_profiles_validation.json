@@ -1,0 +1,425 @@
+{
+  "Profile A (Low Risk Baseline)": {
+    "predictions": {
+      "heart": {
+        "score": "10.8%",
+        "threshold": 0.4,
+        "model": "XGBoost"
+      },
+      "diabetes": {
+        "score": "0.1%",
+        "threshold": 0.7,
+        "model": "LightGBM"
+      },
+      "hypertension": {
+        "score": "2.0%",
+        "threshold": 0.6,
+        "model": "XGBoost"
+      },
+      "obesity": {
+        "score": "4.8%",
+        "threshold": 0.5,
+        "model": "LightGBM"
+      },
+      "stroke": {
+        "score": "1.2%",
+        "threshold": 0.5,
+        "model": "LightGBM"
+      },
+      "ckd": {
+        "score": "16.0%",
+        "threshold": 0.33,
+        "model": "XGBoost"
+      }
+    },
+    "fusion": {
+      "overall_risk_score": "5.81%",
+      "overall_risk_level": "low",
+      "overall_health_score": 94,
+      "top_priority": "Chronic Kidney Disease (16.0%)",
+      "models_ratio": "6 / 6",
+      "has_high_risk_condition": false,
+      "high_priority_alert": null,
+      "ranking": [
+        {
+          "rank": 1,
+          "disease": "Chronic Kidney Disease",
+          "risk": "16.0%",
+          "level": "low",
+          "nominal_weight": 0.25,
+          "normalized_weight": 0.1667,
+          "weighted_contribution": "2.67%"
+        },
+        {
+          "rank": 2,
+          "disease": "Heart Disease",
+          "risk": "10.8%",
+          "level": "low",
+          "nominal_weight": 0.25,
+          "normalized_weight": 0.1667,
+          "weighted_contribution": "1.80%"
+        },
+        {
+          "rank": 3,
+          "disease": "Obesity Risk",
+          "risk": "4.8%",
+          "level": "low",
+          "nominal_weight": 0.25,
+          "normalized_weight": 0.1667,
+          "weighted_contribution": "0.79%"
+        },
+        {
+          "rank": 4,
+          "disease": "Hypertension",
+          "risk": "2.0%",
+          "level": "low",
+          "nominal_weight": 0.25,
+          "normalized_weight": 0.1667,
+          "weighted_contribution": "0.34%"
+        },
+        {
+          "rank": 5,
+          "disease": "Stroke Risk",
+          "risk": "1.2%",
+          "level": "low",
+          "nominal_weight": 0.25,
+          "normalized_weight": 0.1667,
+          "weighted_contribution": "0.19%"
+        },
+        {
+          "rank": 6,
+          "disease": "Type-2 Diabetes",
+          "risk": "0.1%",
+          "level": "low",
+          "nominal_weight": 0.25,
+          "normalized_weight": 0.1667,
+          "weighted_contribution": "0.01%"
+        }
+      ]
+    },
+    "top_shap": {
+      "heart": [
+        "bmi (-1.086)",
+        "age_years (-1.078)",
+        "systolic_bp_mmHg (-0.268)"
+      ],
+      "diabetes": [
+        "hba1c_level (-2.125)",
+        "blood_glucose_level (-1.401)",
+        "bmi (-0.247)"
+      ],
+      "hypertension": [
+        "systolic_bp_mmHg (-2.983)",
+        "diastolic_bp_mmHg (-0.683)",
+        "sex (-0.278)"
+      ],
+      "obesity": [
+        "family_history_obesity (-1.951)",
+        "calorie_monitoring (-1.205)",
+        "transportation_mode (-0.818)"
+      ],
+      "stroke": [],
+      "ckd": []
+    },
+    "recommendations": [
+      {
+        "title": "Adopt Heart-Healthy Mediterranean Diet Pattern",
+        "priority": "moderate",
+        "category": "nutrition",
+        "reason": "Dietary quality indicators point to opportunities for reducing ultra-processed food and increasing antioxidant-rich vege..."
+      }
+    ]
+  },
+  "Profile B (Moderate Risk Borderline)": {
+    "predictions": {
+      "heart": {
+        "score": "65.7%",
+        "threshold": 0.4,
+        "model": "XGBoost"
+      },
+      "diabetes": {
+        "score": "19.1%",
+        "threshold": 0.7,
+        "model": "LightGBM"
+      },
+      "hypertension": {
+        "score": "10.3%",
+        "threshold": 0.6,
+        "model": "XGBoost"
+      },
+      "obesity": {
+        "score": "95.9%",
+        "threshold": 0.5,
+        "model": "LightGBM"
+      },
+      "stroke": {
+        "score": "2.3%",
+        "threshold": 0.5,
+        "model": "LightGBM"
+      },
+      "ckd": {
+        "score": "28.8%",
+        "threshold": 0.33,
+        "model": "XGBoost"
+      }
+    },
+    "fusion": {
+      "overall_risk_score": "37.03%",
+      "overall_risk_level": "moderate",
+      "overall_health_score": 63,
+      "top_priority": "Obesity Risk (95.9%)",
+      "models_ratio": "6 / 6",
+      "has_high_risk_condition": true,
+      "high_priority_alert": "Attention: Although the overall composite screening risk is Moderate (37.03%), the Obesity Risk, Heart Disease model produced an elevated screening indicator (95.9%). Individual disease-specific indicators require direct attention and review.",
+      "ranking": [
+        {
+          "rank": 1,
+          "disease": "Obesity Risk",
+          "risk": "95.9%",
+          "level": "very_high",
+          "nominal_weight": 0.25,
+          "normalized_weight": 0.1667,
+          "weighted_contribution": "15.99%"
+        },
+        {
+          "rank": 2,
+          "disease": "Heart Disease",
+          "risk": "65.7%",
+          "level": "high",
+          "nominal_weight": 0.25,
+          "normalized_weight": 0.1667,
+          "weighted_contribution": "10.96%"
+        },
+        {
+          "rank": 3,
+          "disease": "Chronic Kidney Disease",
+          "risk": "28.8%",
+          "level": "low",
+          "nominal_weight": 0.25,
+          "normalized_weight": 0.1667,
+          "weighted_contribution": "4.79%"
+        },
+        {
+          "rank": 4,
+          "disease": "Type-2 Diabetes",
+          "risk": "19.1%",
+          "level": "low",
+          "nominal_weight": 0.25,
+          "normalized_weight": 0.1667,
+          "weighted_contribution": "3.19%"
+        },
+        {
+          "rank": 5,
+          "disease": "Hypertension",
+          "risk": "10.3%",
+          "level": "low",
+          "nominal_weight": 0.25,
+          "normalized_weight": 0.1667,
+          "weighted_contribution": "1.72%"
+        },
+        {
+          "rank": 6,
+          "disease": "Stroke Risk",
+          "risk": "2.3%",
+          "level": "low",
+          "nominal_weight": 0.25,
+          "normalized_weight": 0.1667,
+          "weighted_contribution": "0.38%"
+        }
+      ]
+    },
+    "top_shap": {
+      "heart": [
+        "bmi (+0.278)",
+        "alcohol_status (-0.164)",
+        "cholesterol_ordinal (+0.162)"
+      ],
+      "diabetes": [
+        "hba1c_level (+1.538)",
+        "blood_glucose_level (+1.494)",
+        "age_years (+0.517)"
+      ],
+      "hypertension": [
+        "systolic_bp_mmHg (-0.892)",
+        "diastolic_bp_mmHg (-0.163)",
+        "glucose (+0.120)"
+      ],
+      "obesity": [
+        "age_years (+1.399)",
+        "family_history_obesity (+0.433)",
+        "sex (+0.424)"
+      ],
+      "stroke": [],
+      "ckd": []
+    },
+    "recommendations": [
+      {
+        "title": "Schedule Professional Health Consultation",
+        "priority": "urgent",
+        "category": "medical_follow_up",
+        "reason": "The LifeOS Risk Fusion Engine detected elevated risk scores across multiple disease models (Obesity Risk model risk: 95...."
+      },
+      {
+        "title": "Sustainable Weight & Lifestyle Management",
+        "priority": "high",
+        "category": "weight_management",
+        "reason": "Body Mass Index (28.4 kg/m\u00b2) and lifestyle obesity risk score (95.9%) indicate benefit from energy balance adjustment...."
+      },
+      {
+        "title": "Increase Regular Aerobic Physical Activity",
+        "priority": "moderate",
+        "category": "physical_activity",
+        "reason": "Exercise habits were flagged as an actionable variable for multiple disease verticals (heart, obesity)...."
+      },
+      {
+        "title": "Adopt Heart-Healthy Mediterranean Diet Pattern",
+        "priority": "moderate",
+        "category": "nutrition",
+        "reason": "Dietary quality indicators point to opportunities for reducing ultra-processed food and increasing antioxidant-rich vege..."
+      }
+    ]
+  },
+  "Profile C (High Asymmetric Risk - Heart Elevated)": {
+    "predictions": {
+      "heart": {
+        "score": "86.5%",
+        "threshold": 0.4,
+        "model": "XGBoost"
+      },
+      "diabetes": {
+        "score": "0.1%",
+        "threshold": 0.7,
+        "model": "LightGBM"
+      },
+      "hypertension": {
+        "score": "3.3%",
+        "threshold": 0.6,
+        "model": "XGBoost"
+      },
+      "obesity": {
+        "score": "7.4%",
+        "threshold": 0.5,
+        "model": "LightGBM"
+      },
+      "stroke": {
+        "score": "8.0%",
+        "threshold": 0.5,
+        "model": "LightGBM"
+      },
+      "ckd": {
+        "score": "17.1%",
+        "threshold": 0.33,
+        "model": "XGBoost"
+      }
+    },
+    "fusion": {
+      "overall_risk_score": "20.40%",
+      "overall_risk_level": "low",
+      "overall_health_score": 80,
+      "top_priority": "Heart Disease (86.5%)",
+      "models_ratio": "6 / 6",
+      "has_high_risk_condition": true,
+      "high_priority_alert": "Attention: Although the overall composite screening risk is Low (20.4%), the Heart Disease model produced an elevated screening indicator (86.5%). Individual disease-specific indicators require direct attention and review.",
+      "ranking": [
+        {
+          "rank": 1,
+          "disease": "Heart Disease",
+          "risk": "86.5%",
+          "level": "very_high",
+          "nominal_weight": 0.25,
+          "normalized_weight": 0.1667,
+          "weighted_contribution": "14.42%"
+        },
+        {
+          "rank": 2,
+          "disease": "Chronic Kidney Disease",
+          "risk": "17.1%",
+          "level": "low",
+          "nominal_weight": 0.25,
+          "normalized_weight": 0.1667,
+          "weighted_contribution": "2.85%"
+        },
+        {
+          "rank": 3,
+          "disease": "Stroke Risk",
+          "risk": "8.0%",
+          "level": "low",
+          "nominal_weight": 0.25,
+          "normalized_weight": 0.1667,
+          "weighted_contribution": "1.32%"
+        },
+        {
+          "rank": 4,
+          "disease": "Obesity Risk",
+          "risk": "7.4%",
+          "level": "low",
+          "nominal_weight": 0.25,
+          "normalized_weight": 0.1667,
+          "weighted_contribution": "1.24%"
+        },
+        {
+          "rank": 5,
+          "disease": "Hypertension",
+          "risk": "3.3%",
+          "level": "low",
+          "nominal_weight": 0.25,
+          "normalized_weight": 0.1667,
+          "weighted_contribution": "0.56%"
+        },
+        {
+          "rank": 6,
+          "disease": "Type-2 Diabetes",
+          "risk": "0.1%",
+          "level": "low",
+          "nominal_weight": 0.25,
+          "normalized_weight": 0.1667,
+          "weighted_contribution": "0.01%"
+        }
+      ]
+    },
+    "top_shap": {
+      "heart": [
+        "bmi (+1.148)",
+        "cholesterol_ordinal (+0.519)",
+        "age_years (+0.357)"
+      ],
+      "diabetes": [
+        "hba1c_level (-2.395)",
+        "blood_glucose_level (-1.654)",
+        "heart_disease (+0.147)"
+      ],
+      "hypertension": [
+        "systolic_bp_mmHg (-1.846)",
+        "diastolic_bp_mmHg (-0.379)",
+        "age_years (+0.215)"
+      ],
+      "obesity": [
+        "family_history_obesity (-1.655)",
+        "age_years (+1.119)",
+        "calorie_monitoring (-1.005)"
+      ],
+      "stroke": [],
+      "ckd": []
+    },
+    "recommendations": [
+      {
+        "title": "Clinical Evaluation for Heart Disease",
+        "priority": "high",
+        "category": "medical_follow_up",
+        "reason": "High individual disease indicator for Heart Disease (86.5%) warrants focused clinical review...."
+      },
+      {
+        "title": "Increase Regular Aerobic Physical Activity",
+        "priority": "moderate",
+        "category": "physical_activity",
+        "reason": "Exercise habits were flagged as an actionable variable for multiple disease verticals (heart)...."
+      },
+      {
+        "title": "Adopt Heart-Healthy Mediterranean Diet Pattern",
+        "priority": "moderate",
+        "category": "nutrition",
+        "reason": "Dietary quality indicators point to opportunities for reducing ultra-processed food and increasing antioxidant-rich vege..."
+      }
+    ]
+  }
+}

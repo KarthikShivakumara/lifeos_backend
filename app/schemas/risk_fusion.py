@@ -19,6 +19,8 @@ class RiskFusionRequest(BaseModel):
     diabetes: DiseaseInputItem | None = Field(None, description="Diabetes prediction result")
     hypertension: DiseaseInputItem | None = Field(None, description="Hypertension prediction result")
     obesity: DiseaseInputItem | None = Field(None, description="Obesity prediction result")
+    stroke: DiseaseInputItem | None = Field(None, description="Stroke prediction result")
+    ckd: DiseaseInputItem | None = Field(None, description="Chronic Kidney Disease prediction result")
 
 
 class RankedDiseaseItem(BaseModel):
@@ -31,6 +33,10 @@ class RankedDiseaseItem(BaseModel):
     risk_level: Literal["low", "moderate", "high", "very_high"] = Field(..., description="LifeOS project risk band")
     threshold: float = Field(..., description="Model operating threshold")
     model: str = Field(..., description="Model architecture used")
+    weight: float = Field(default=0.25, description="Configured nominal weight in fusion formula")
+    normalized_weight: float = Field(default=0.25, description="Effective normalized weight in fusion formula")
+    weighted_contribution_percentage: float = Field(default=0.0, description="Weighted contribution to overall risk percentage")
+    status: str = Field(default="executed", description="Execution status: executed, unavailable, failed")
 
 
 class RiskFusionResponse(BaseModel):
@@ -48,7 +54,11 @@ class RiskFusionResponse(BaseModel):
     multiple_very_high_risk: bool = Field(..., description="True if 2 or more diseases are very_high risk")
     top_contributors_by_disease: dict[str, list[dict[str, Any]]] = Field(..., description="SHAP feature attributions grouped by disease")
     available_diseases_count: int = Field(..., description="Count of successfully fused disease models")
+    total_models_count: int = Field(default=6, description="Total number of registered clinical models")
+    evaluated_models_ratio: str = Field(default="6 / 6", description="Evaluation ratio string (e.g. '6 / 6' or '4 / 6')")
     missing_diseases: list[str] = Field(..., description="List of diseases unavailable or missing from request")
+    has_high_risk_condition: bool = Field(default=False, description="True if any individual disease risk is High or Very High")
+    high_priority_alert: str | None = Field(default=None, description="Explicit alert message when an individual condition is elevated")
     disclaimer: str = Field(
         "LifeOS risk scores and priority rankings are project-level screening estimates derived from individual machine-learning models. They do not constitute a clinical medical diagnosis.",
         description="Clinical disclaimer notice"

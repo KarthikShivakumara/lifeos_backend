@@ -219,26 +219,42 @@ class CKDModelService:
 
             for idx, feature_name in enumerate(raw_feature_names):
                 val = float(sv[idx]) if idx < len(sv) else 0.0
+                raw_val = input_df[feature_name].iloc[0] if feature_name in input_df.columns else None
+                if hasattr(raw_val, "item"):
+                    raw_val = raw_val.item()
+                elif pd.isna(raw_val):
+                    raw_val = None
+
                 direction = "increases_risk" if val > 0 else "decreases_risk"
                 display_name = FEATURE_NAME_MAP.get(feature_name, feature_name)
                 direction_text = "increases estimated model risk" if val > 0 else "decreases estimated model risk"
-                hr = f"{display_name} ({feature_name}) {direction_text} (attribution: {val:+.4f})."
+                hr = f"{display_name} ({raw_val}) {direction_text} (attribution: {val:+.4f})."
 
                 contributions.append(FeatureContribution(
                     feature=feature_name,
                     contribution=round(val, 4),
                     direction=direction,
                     human_readable=hr,
+                    actual_value=raw_val,
                 ))
 
             contributions.sort(key=lambda x: abs(x.contribution), reverse=True)
             top_3 = [c.human_readable for c in contributions[:3]]
             summary = "CKD risk attributions driven by: " + "; ".join(top_3) + "."
 
+            pred_resp = self.predict(request)
+
             return CKDExplanationResponse(
                 disease="ckd",
+                risk_score=pred_resp.risk_score,
+                risk_level=pred_resp.risk_level,
+                threshold=pred_resp.threshold,
+                prediction=pred_resp.prediction,
+                model=pred_resp.model,
+                model_version=pred_resp.model_version,
                 base_value=round(bv, 4),
                 top_contributions=contributions,
+                top_contributors=contributions,
                 explanation_summary=summary,
             )
         except Exception as e:

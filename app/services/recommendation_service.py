@@ -31,6 +31,13 @@ class RecommendationService:
             cls._instance = RecommendationService()
         return cls._instance
 
+    def _extract_risk_score(self, disease_result: dict[str, Any] | None) -> float:
+        if not isinstance(disease_result, dict):
+            return 0.0
+        inner = disease_result.get("prediction") if isinstance(disease_result.get("prediction"), dict) else disease_result
+        val = inner.get("risk_score", 0.0) if isinstance(inner, dict) else 0.0
+        return float(val) if val is not None else 0.0
+
     def _extract_shap_contributors(self, disease_result: dict[str, Any] | None) -> list[dict[str, Any]]:
         if not disease_result:
             return []
@@ -49,6 +56,8 @@ class RecommendationService:
         diabetes_res = request.diabetes
         htn_res = request.hypertension
         obesity_res = request.obesity
+        stroke_res = request.stroke
+        ckd_res = request.ckd
         fusion_res = request.risk_fusion
 
         # SHAP contributors
@@ -56,13 +65,17 @@ class RecommendationService:
         diabetes_shap = self._extract_shap_contributors(diabetes_res)
         htn_shap = self._extract_shap_contributors(htn_res)
         obesity_shap = self._extract_shap_contributors(obesity_res)
+        stroke_shap = self._extract_shap_contributors(stroke_res)
+        ckd_shap = self._extract_shap_contributors(ckd_res)
 
         generated: list[RecommendationItem] = []
 
         # 1. MEDICAL FOLLOW UP & URGENT EVALUATION RULE
         overall_risk_level = fusion_res.get("overall_risk_level") if fusion_res else None
         multiple_high = fusion_res.get("multiple_high_risk") if fusion_res else False
+        has_high_individual = fusion_res.get("has_high_risk_condition") if fusion_res else False
         top_priority_disease = fusion_res.get("top_priority_display_name", "Cardiometabolic") if fusion_res else "Cardiometabolic"
+        top_priority_score = float(fusion_res.get("top_priority_score", 0.0) if fusion_res else 0.0)
 
         if overall_risk_level == "very_high" or multiple_high:
             generated.append(
@@ -72,17 +85,65 @@ class RecommendationService:
                     priority="urgent",
                     title="Schedule Professional Health Consultation",
                     description=f"Your submitted health markers indicate multi-system risk, with {top_priority_disease} identified as the highest priority.",
-                    reason=f"The LifeOS Risk Fusion Engine detected elevated risk scores across multiple disease models ({top_priority_disease} model risk: {fusion_res.get('top_priority_score', 0)*100:.1f}%).",
-                    related_diseases=[d for d in ["heart", "diabetes", "hypertension", "obesity"] if (request.__getattribute__(d) or {}).get("risk_score", 0) >= 0.50],
+                    reason=f"The LifeOS Risk Fusion Engine detected elevated risk scores across multiple disease models ({top_priority_disease} model risk: {top_priority_score*100:.1f}%).",
+                    related_diseases=[d for d in ["heart", "diabetes", "hypertension", "obesity", "stroke", "ckd"] if self._extract_risk_score(getattr(request, d, None)) >= 0.50],
                     source_feature="risk_fusion_engine",
                     action="Schedule a comprehensive clinical assessment with a primary care physician to evaluate blood pressure, lipid panel, and glycemic markers.",
+                )
+            )
+        elif has_high_individual or top_priority_score >= 0.60:
+            generated.append(
+                RecommendationItem(
+                    id=f"rec-med-high-{uuid.uuid4().hex[:8]}",
+                    category="medical_follow_up",
+                    priority="high",
+                    title=f"Clinical Evaluation for {top_priority_disease}",
+                    description=f"Although composite screening risk may be categorized as {overall_risk_level or 'moderate'}, {top_priority_disease} produced an elevated screening indicator ({top_priority_score*100:.1f}%).",
+                    reason=f"High individual disease indicator for {top_priority_disease} ({top_priority_score*100:.1f}%) warrants focused clinical review.",
+                    related_diseases=[fusion_res.get("top_priority_disease", "heart")] if fusion_res else ["heart"],
+                    source_feature=f"{fusion_res.get('top_priority_disease', 'heart')}_risk" if fusion_res else "heart_risk",
+                    action=f"Discuss this elevated {top_priority_disease} screening result with a physician or specialist for diagnostic laboratory confirmation.",
+                )
+            )
+
+        # 1B. STROKE SPECIFIC RULE
+        stroke_risk = self._extract_risk_score(stroke_res)
+        if stroke_risk >= 0.50:
+            generated.append(
+                RecommendationItem(
+                    id=f"rec-stroke-{uuid.uuid4().hex[:8]}",
+                    category="medical_follow_up",
+                    priority="high",
+                    title="Vascular & Cerebrovascular Health Assessment",
+                    description="Elevated stroke screening probability suggests significant vascular or lifestyle risk markers.",
+                    reason=f"The Ischemic Stroke model estimated risk at {stroke_risk*100:.1f}%, exceeding the screening threshold.",
+                    related_diseases=["stroke", "hypertension", "heart"],
+                    source_feature="stroke_risk",
+                    action="Consult a physician to assess carotid health, blood pressure control, and cardiovascular risk factors.",
+                )
+            )
+
+        # 1C. CKD SPECIFIC RULE
+        ckd_risk = self._extract_risk_score(ckd_res)
+        if ckd_risk >= 0.33:
+            generated.append(
+                RecommendationItem(
+                    id=f"rec-ckd-{uuid.uuid4().hex[:8]}",
+                    category="medical_follow_up",
+                    priority="high",
+                    title="Renal Function & Metabolic Panel Follow-up",
+                    description="Elevated CKD risk indicator points to potential renal filtration strain.",
+                    reason=f"The Chronic Kidney Disease model estimated risk at {ckd_risk*100:.1f}%, exceeding the 0.33 operating threshold.",
+                    related_diseases=["ckd", "hypertension", "diabetes"],
+                    source_feature="ckd_risk",
+                    action="Request a renal function panel including estimated GFR (eGFR), serum creatinine, and urinary albumin-to-creatinine ratio (uACR).",
                 )
             )
 
         # 2. BLOOD PRESSURE RULE
         sys_bp = float(inputs.get("systolic_bp", inputs.get("systolic_bp_mmHg", 0)))
         dia_bp = float(inputs.get("diastolic_bp", inputs.get("diastolic_bp_mmHg", 0)))
-        htn_risk = float((htn_res or {}).get("risk_score", 0))
+        htn_risk = self._extract_risk_score(htn_res)
 
         if sys_bp >= 140 or dia_bp >= 90 or htn_risk >= 0.60:
             bp_priority: RecommendationPriority = "urgent" if (sys_bp >= 160 or dia_bp >= 100) else "high"
@@ -112,7 +173,7 @@ class RecommendationService:
         # 3. BLOOD GLUCOSE & HBA1C RULE
         glucose = float(inputs.get("glucose", inputs.get("blood_glucose_level", 0)))
         hba1c = float(inputs.get("hba1c", inputs.get("hba1c_level", 0)))
-        diab_risk = float((diabetes_res or {}).get("risk_score", 0))
+        diab_risk = self._extract_risk_score(diabetes_res)
 
         if glucose >= 126 or hba1c >= 6.5 or diab_risk >= 0.70:
             gl_priority: RecommendationPriority = "urgent" if (glucose >= 180 or hba1c >= 8.0) else "high"
@@ -364,6 +425,8 @@ class RecommendationService:
                 "diabetes": diabetes_res is not None,
                 "hypertension": htn_res is not None,
                 "obesity": obesity_res is not None,
+                "stroke": stroke_res is not None,
+                "ckd": ckd_res is not None,
                 "risk_fusion": fusion_res is not None,
             },
         )

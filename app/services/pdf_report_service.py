@@ -121,6 +121,19 @@ def generate_clinical_health_pdf(
     score_color = "#10B981" if ov_level == "LOW" else "#F59E0B" if ov_level == "MODERATE" else "#EF4444"
 
     elements.append(Paragraph("Executive Screening Summary", section_heading))
+    disease_results = snapshot_data.get("disease_results") or {}
+    disease_order = [
+        ("Heart Disease", "heart", "XGBoost Classifier", "0.40"),
+        ("Diabetes", "diabetes", "LightGBM Classifier", "0.70"),
+        ("Hypertension", "hypertension", "Framingham XGBoost", "0.60"),
+        ("Obesity Risk", "obesity", "LightGBM (Target Protected)", "0.50"),
+        ("Stroke Risk", "stroke", "Weighted LightGBM", "0.50"),
+        ("Chronic Kidney Disease", "ckd", "UCI XGBoost Clinical", "0.33"),
+    ]
+    eval_count = risk_fusion.get("available_diseases_count") or sum(
+        1 for _, k, _, _ in disease_order if isinstance(disease_results.get(k), dict)
+    ) or 6
+
     summary_data = [
         [
             Paragraph("<b>Overall Health Score:</b>", body_style),
@@ -132,7 +145,7 @@ def generate_clinical_health_pdf(
             Paragraph("<b>Primary Elevation:</b>", body_style),
             Paragraph(f"{top_priority}", body_style),
             Paragraph("<b>Risk Fusion Model:</b>", body_style),
-            Paragraph("Equal-Weighted 4-Disease Matrix", body_style),
+            Paragraph(f"Equal-Weighted {eval_count}-Disease Matrix", body_style),
         ],
     ]
     summary_table = Table(summary_data, colWidths=[130, 136, 130, 136])
@@ -149,27 +162,20 @@ def generate_clinical_health_pdf(
     # 4. Multi-Disease Screening Breakdown Table
     elements.append(Paragraph("Six-Vertical Clinical Screening Breakdown", section_heading))
 
-    disease_results = snapshot_data.get("disease_results") or {}
     table_rows = [
         ["Clinical Vertical", "Model Architecture", "Probability", "Operating Threshold", "Risk Classification"]
     ]
 
-    disease_order = [
-        ("Heart Disease", "heart", "XGBoost Classifier", "0.40"),
-        ("Diabetes", "diabetes", "LightGBM Classifier", "0.70"),
-        ("Hypertension", "hypertension", "Framingham XGBoost", "0.60"),
-        ("Obesity Risk", "obesity", "LightGBM (Target Protected)", "0.50"),
-        ("Stroke Risk", "stroke", "Weighted LightGBM", "0.50"),
-        ("Chronic Kidney Disease", "ckd", "UCI XGBoost Clinical", "0.33"),
-    ]
-
     for label, key, arch, def_thresh in disease_order:
         data_item = disease_results.get(key) or {}
-        prob = data_item.get("risk_score") or data_item.get("probability")
-        prob_str = f"{prob:.1%}" if isinstance(prob, (int, float)) else "Evaluated (Low)"
-        thresh = str(data_item.get("threshold", def_thresh))
-        level = (data_item.get("risk_level") or "low").upper()
-        
+        inner = data_item.get("prediction") if isinstance(data_item.get("prediction"), dict) else data_item
+        raw_prob = inner.get("risk_score")
+        if raw_prob is None:
+            raw_prob = inner.get("probability")
+        prob_str = f"{float(raw_prob):.1%}" if isinstance(raw_prob, (int, float)) else "Evaluated (Low)"
+        thresh = str(inner.get("threshold", def_thresh))
+        level = str(inner.get("risk_level") or "low").upper()
+
         table_rows.append([label, arch, prob_str, thresh, level])
 
     disease_table = Table(table_rows, colWidths=[130, 142, 80, 95, 85])

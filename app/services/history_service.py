@@ -95,7 +95,10 @@ class HistoryService:
         return snapshot
 
     def get_history(self, user_id: str | None = None, db: Session | None = None) -> HealthHistoryResponse:
-        if db is not None and user_id is not None:
+        if not user_id:
+            return HealthHistoryResponse(snapshots=[], total_count=0)
+
+        if db is not None:
             db_snaps = (
                 db.query(HealthSnapshotModel)
                 .filter(HealthSnapshotModel.user_id == user_id)
@@ -116,20 +119,50 @@ class HistoryService:
                 )
             return HealthHistoryResponse(snapshots=snapshots, total_count=len(snapshots))
 
-        # Memory fallback
-        sorted_snaps = sorted(
-            self._snapshots.values(),
-            key=lambda s: s.timestamp,
-            reverse=True,
-        )
+        # Memory fallback with strict user isolation
+        user_snaps = [
+            s for s in self._snapshots.values()
+            if getattr(s, "_user_id", None) == user_id
+        ]
+        sorted_snaps = sorted(user_snaps, key=lambda s: s.timestamp, reverse=True)
         return HealthHistoryResponse(snapshots=sorted_snaps, total_count=len(sorted_snaps))
 
     def get_snapshot(self, snapshot_id: str, user_id: str | None = None, db: Session | None = None) -> HealthSnapshot | None:
+        if not user_id:
+            return None
+
+        if snapshot_id == "latest":
+            if db is not None:
+                s = (
+                    db.query(HealthSnapshotModel)
+                    .filter(HealthSnapshotModel.user_id == user_id)
+                    .order_by(HealthSnapshotModel.created_at.desc())
+                    .first()
+                )
+                if s:
+                    return HealthSnapshot(
+                        id=s.id,
+                        timestamp=s.timestamp,
+                        assessment_input=json.loads(s.assessment_input_json) if s.assessment_input_json else {},
+                        disease_results=json.loads(s.disease_results_json) if s.disease_results_json else {},
+                        risk_fusion=json.loads(s.risk_fusion_json) if s.risk_fusion_json else None,
+                        recommendations=json.loads(s.recommendations_json) if s.recommendations_json else [],
+                    )
+            # Memory latest
+            candidates = [
+                s for s in self._snapshots.values()
+                if getattr(s, "_user_id", None) == user_id
+            ]
+            if candidates:
+                return sorted(candidates, key=lambda s: s.timestamp, reverse=True)[0]
+            return None
+
         if db is not None:
-            query = db.query(HealthSnapshotModel).filter(HealthSnapshotModel.id == snapshot_id)
-            if user_id is not None:
-                query = query.filter(HealthSnapshotModel.user_id == user_id)
-            s = query.first()
+            s = (
+                db.query(HealthSnapshotModel)
+                .filter(HealthSnapshotModel.id == snapshot_id, HealthSnapshotModel.user_id == user_id)
+                .first()
+            )
             if s:
                 return HealthSnapshot(
                     id=s.id,
@@ -139,22 +172,25 @@ class HistoryService:
                     risk_fusion=json.loads(s.risk_fusion_json) if s.risk_fusion_json else None,
                     recommendations=json.loads(s.recommendations_json) if s.recommendations_json else [],
                 )
+            return None
 
         snap = self._snapshots.get(snapshot_id)
-        if snap is not None and user_id is not None:
-            # Check if user_id stored on memory model matches
-            snap_user = getattr(snap, "_user_id", None)
-            if snap_user is not None and snap_user != user_id:
-                return None
-        return snap
+        if snap is not None:
+            if getattr(snap, "_user_id", None) == user_id:
+                return snap
+        return None
 
     def delete_snapshot(self, snapshot_id: str, user_id: str | None = None, db: Session | None = None) -> bool:
+        if not user_id:
+            return False
+
         deleted = False
         if db is not None:
-            query = db.query(HealthSnapshotModel).filter(HealthSnapshotModel.id == snapshot_id)
-            if user_id is not None:
-                query = query.filter(HealthSnapshotModel.user_id == user_id)
-            s = query.first()
+            s = (
+                db.query(HealthSnapshotModel)
+                .filter(HealthSnapshotModel.id == snapshot_id, HealthSnapshotModel.user_id == user_id)
+                .first()
+            )
             if s:
                 db.delete(s)
                 db.commit()
@@ -162,25 +198,27 @@ class HistoryService:
 
         if snapshot_id in self._snapshots:
             snap = self._snapshots[snapshot_id]
-            snap_user = getattr(snap, "_user_id", None)
-            if user_id is None or snap_user is None or snap_user == user_id:
+            if getattr(snap, "_user_id", None) == user_id:
                 del self._snapshots[snapshot_id]
                 deleted = True
 
         return deleted
 
     def clear_history(self, user_id: str | None = None, db: Session | None = None) -> int:
+        if not user_id:
+            return 0
+
         count = 0
         if db is not None:
-            query = db.query(HealthSnapshotModel)
-            if user_id is not None:
-                query = query.filter(HealthSnapshotModel.user_id == user_id)
+            query = db.query(HealthSnapshotModel).filter(HealthSnapshotModel.user_id == user_id)
             count = query.delete(synchronize_session=False)
             db.commit()
 
-        count_mem = len(self._snapshots)
-        self._snapshots.clear()
-        return max(count, count_mem)
+        # Only remove snapshots belonging to this user
+        to_remove = [k for k, v in self._snapshots.items() if getattr(v, "_user_id", None) == user_id]
+        for k in to_remove:
+            del self._snapshots[k]
+        return max(count, len(to_remove))
 
     def _determine_direction(self, change: float, tolerance: float | None = None) -> TrendDirection:
         tol = tolerance if tolerance is not None else self.stability_tolerance
@@ -232,10 +270,10 @@ class HistoryService:
     ) -> HealthTrendSummary:
         if custom_snapshots is not None:
             snaps = custom_snapshots
-        elif db is not None and user_id is not None:
+        elif user_id is not None:
             snaps = self.get_history(user_id=user_id, db=db).snapshots
         else:
-            snaps = list(self._snapshots.values())
+            snaps = []
 
         chronological_snaps = sorted(snaps, key=lambda s: s.timestamp)
 
@@ -248,16 +286,32 @@ class HistoryService:
             ov_risk = float(rf.get("overall_risk_score", 0.0))
             ov_health = int(rf.get("overall_health_score", 100))
 
-            heart_r = float(dis.get("heart", {}).get("risk_score")) if dis.get("heart") else None
-            diab_r = float(dis.get("diabetes", {}).get("risk_score")) if dis.get("diabetes") else None
-            htn_r = float(dis.get("hypertension", {}).get("risk_score")) if dis.get("hypertension") else None
-            obes_r = float(dis.get("obesity", {}).get("risk_score")) if dis.get("obesity") else None
+            def _extract_score(entry: Any) -> float | None:
+                if not isinstance(entry, dict):
+                    return None
+                pred = entry.get("prediction")
+                raw = pred.get("risk_score") if isinstance(pred, dict) else entry.get("risk_score")
+                return float(raw) if raw is not None else None
+
+            heart_r = _extract_score(dis.get("heart"))
+            diab_r = _extract_score(dis.get("diabetes"))
+            htn_r = _extract_score(dis.get("hypertension"))
+            obes_r = _extract_score(dis.get("obesity"))
 
             bmi_val = float(inp["bmi"]) if inp.get("bmi") is not None else None
+            if bmi_val is None and inp.get("weight_kg") and inp.get("height_cm"):
+                try:
+                    h_m = float(inp["height_cm"]) / 100.0
+                    if h_m > 0:
+                        bmi_val = round(float(inp["weight_kg"]) / (h_m * h_m), 2)
+                except (TypeError, ValueError):
+                    bmi_val = None
             sys_bp = float(inp["systolic_bp"]) if inp.get("systolic_bp") is not None else (float(inp["systolic_bp_mmHg"]) if inp.get("systolic_bp_mmHg") is not None else None)
             dia_bp = float(inp["diastolic_bp"]) if inp.get("diastolic_bp") is not None else (float(inp["diastolic_bp_mmHg"]) if inp.get("diastolic_bp_mmHg") is not None else None)
-            gluc_val = float(inp["glucose"]) if inp.get("glucose") is not None else None
-            hba1c_val = float(inp["hba1c"]) if inp.get("hba1c") is not None else None
+            raw_gluc = inp.get("glucose") if inp.get("glucose") is not None else (inp.get("blood_glucose") if inp.get("blood_glucose") is not None else inp.get("blood_glucose_level"))
+            gluc_val = float(raw_gluc) if raw_gluc is not None else None
+            raw_hba1c = inp.get("hba1c") if inp.get("hba1c") is not None else inp.get("hba1c_level")
+            hba1c_val = float(raw_hba1c) if raw_hba1c is not None else None
 
             trend_points.append(
                 HealthTrendPoint(

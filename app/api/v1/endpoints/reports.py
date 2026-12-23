@@ -11,19 +11,102 @@ from app.models.report import Report
 from app.models.user import User
 from app.schemas.report import ReportCreate, ReportRead
 from app.services.pdf_report_service import generate_clinical_health_pdf
-from app.services.reports import create_report
+from app.services.reports import (
+    create_report,
+    get_report_by_id,
+    get_report_data,
+    get_reports,
+)
 
 router = APIRouter(prefix="/reports", tags=["Reports"])
 
 
-@router.post("", response_model=ReportRead)
-def create(payload: ReportCreate, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return create_report(db, current_user.id, payload.report_type, payload.title, payload.summary)
+@router.post("", response_model=ReportRead, summary="Create Report")
+def create(
+    payload: ReportCreate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Report:
+    return create_report(
+        db=db,
+        user_id=current_user.id,
+        report_type=payload.report_type,
+        title=payload.title,
+        summary=payload.summary or "",
+        summary_text=payload.summary_text,
+        period_key=payload.period_key,
+        period_start=payload.period_start,
+        period_end=payload.period_end,
+        data_json=payload.data_json,
+        file_url=payload.file_url,
+    )
 
 
-@router.get("", response_model=list[ReportRead])
-def list_reports(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return db.query(Report).filter_by(user_id=current_user.id).order_by(Report.created_at.desc()).all()
+@router.get("", response_model=list[ReportRead], summary="List Reports with Optional Filtering")
+def list_reports(
+    report_type: str | None = None,
+    period_key: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[Report]:
+    """Retrieves user's historical reports with optional filtering by report_type and period_key."""
+    return get_reports(
+        db=db,
+        user_id=current_user.id,
+        report_type=report_type,
+        period_key=period_key,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/{report_id}", response_model=ReportRead, summary="Get Report by ID")
+def get_report(
+    report_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Report:
+    """Retrieves an existing persisted report by ID scoped to the authenticated user."""
+    report = get_report_by_id(db=db, user_id=current_user.id, report_id=report_id)
+    if report is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Report '{report_id}' not found for the authenticated user.",
+        )
+    return report
+
+
+@router.get("/{report_id}/data", summary="Get Persisted Report Structured Data")
+def get_report_payload(
+    report_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Retrieves and decodes the stored data_json payload for a persisted report."""
+    report = get_report_by_id(db=db, user_id=current_user.id, report_id=report_id)
+    if report is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Report '{report_id}' not found for the authenticated user.",
+        )
+    data = get_report_data(report)
+    if data is None:
+        if report.data_json:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Failed to decode stored report data for report '{report_id}'.",
+            )
+        return {
+            "report_id": report.id,
+            "user_id": report.user_id,
+            "report_type": report.report_type,
+            "title": report.title,
+            "summary_text": report.summary_text or report.summary,
+        }
+    return data
+
 
 
 @router.get("/{snapshot_id}/pdf", summary="Generate & Download Clinical Health Summary PDF")
@@ -48,62 +131,32 @@ def download_report_pdf(
             .first()
         )
 
-    if snapshot is not None:
-        try:
-            disease_results = json.loads(snapshot.disease_results_json) if snapshot.disease_results_json else {}
-        except Exception:
-            disease_results = {}
-        try:
-            risk_fusion = json.loads(snapshot.risk_fusion_json) if snapshot.risk_fusion_json else {}
-        except Exception:
-            risk_fusion = {}
-        try:
-            recommendations = json.loads(snapshot.recommendations_json) if snapshot.recommendations_json else []
-        except Exception:
-            recommendations = []
+    if snapshot is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Health snapshot '{snapshot_id}' not found for the authenticated user.",
+        )
 
-        snap_data = {
-            "id": snapshot.id,
-            "timestamp": snapshot.timestamp,
-            "disease_results": disease_results,
-            "risk_fusion": risk_fusion,
-            "recommendations": recommendations,
-        }
-    else:
-        # Fallback baseline snapshot for immediate review if no assessment exists yet
-        snap_data = {
-            "id": "baseline-demonstration-01",
-            "timestamp": "Current Baseline",
-            "disease_results": {
-                "heart": {"risk_score": 0.082, "threshold": 0.40, "risk_level": "low"},
-                "diabetes": {"risk_score": 0.015, "threshold": 0.70, "risk_level": "low"},
-                "hypertension": {"risk_score": 0.041, "threshold": 0.60, "risk_level": "low"},
-                "obesity": {"risk_score": 0.120, "threshold": 0.50, "risk_level": "low"},
-                "stroke": {"risk_score": 0.018, "threshold": 0.50, "risk_level": "low"},
-                "ckd": {"risk_score": 0.024, "threshold": 0.33, "risk_level": "low"},
-            },
-            "risk_fusion": {
-                "overall_risk_score": 0.064,
-                "overall_risk_percentage": 6.4,
-                "overall_risk_level": "low",
-                "overall_health_score": 94,
-                "top_priority_disease": "Cardiometabolic Health Optimal",
-            },
-            "recommendations": [
-                {
-                    "title": "Maintain Aerobic Consistency",
-                    "description": "Continue daily 30-minute moderate physical activity.",
-                    "action": "Maintain 8,000+ daily steps.",
-                    "priority": "LOW",
-                },
-                {
-                    "title": "Optimize Circadian Sleep Architecture",
-                    "description": "Preserve 7.5+ hours restful sleep with consistent bedtime.",
-                    "action": "Avoid blue light 60 mins before sleeping.",
-                    "priority": "LOW",
-                },
-            ],
-        }
+    try:
+        disease_results = json.loads(snapshot.disease_results_json) if snapshot.disease_results_json else {}
+    except Exception:
+        disease_results = {}
+    try:
+        risk_fusion = json.loads(snapshot.risk_fusion_json) if snapshot.risk_fusion_json else {}
+    except Exception:
+        risk_fusion = {}
+    try:
+        recommendations = json.loads(snapshot.recommendations_json) if snapshot.recommendations_json else []
+    except Exception:
+        recommendations = []
+
+    snap_data = {
+        "id": snapshot.id,
+        "timestamp": snapshot.timestamp,
+        "disease_results": disease_results,
+        "risk_fusion": risk_fusion,
+        "recommendations": recommendations,
+    }
 
     user_name = current_user.full_name or "LifeOS Patient"
     user_email = current_user.email or "patient@lifeos.health"

@@ -30,15 +30,16 @@ class NotificationRuleEngine:
         }
 
     def evaluate_disease_rules(self, disease_results: dict[str, Any]) -> dict[str, Any] | None:
-        thresholds = {"heart": 0.40, "diabetes": 0.70, "hypertension": 0.60, "obesity": 0.50}
-        display_names = {"heart": "Heart Disease", "diabetes": "Diabetes", "hypertension": "Hypertension", "obesity": "Obesity"}
+        thresholds = {"heart": 0.40, "diabetes": 0.70, "hypertension": 0.60, "obesity": 0.50, "stroke": 0.50, "ckd": 0.33}
+        display_names = {"heart": "Heart Disease", "diabetes": "Diabetes", "hypertension": "Hypertension", "obesity": "Obesity", "stroke": "Stroke", "ckd": "Chronic Kidney Disease"}
 
         high_diseases: list[tuple[str, float]] = []
 
         for k, th in thresholds.items():
             res = disease_results.get(k)
             if res and isinstance(res, dict):
-                score = res.get("risk_score")
+                inner = res.get("prediction") if isinstance(res.get("prediction"), dict) else res
+                score = inner.get("risk_score")
                 if score is not None and float(score) >= th:
                     high_diseases.append((display_names[k], float(score) * 100.0))
 
@@ -132,8 +133,9 @@ class NotificationRuleEngine:
     def evaluate_wellness_rules(self, disease_results: dict[str, Any]) -> dict[str, Any] | None:
         sleep_res = disease_results.get("sleep") or disease_results.get("sleep_wellness")
         if sleep_res and isinstance(sleep_res, dict):
-            score = sleep_res.get("risk_score")
-            th = sleep_res.get("threshold", 0.65)
+            sleep_inner = sleep_res.get("prediction") if isinstance(sleep_res.get("prediction"), dict) else sleep_res
+            score = sleep_inner.get("risk_score")
+            th = sleep_inner.get("threshold", 0.65)
             if score is not None and float(score) >= float(th):
                 return {
                     "type": "wellness_checkin",

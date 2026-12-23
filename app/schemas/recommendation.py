@@ -43,6 +43,8 @@ class RecommendationRequest(BaseModel):
     diabetes: dict[str, Any] | None = Field(None, description="Diabetes prediction result")
     hypertension: dict[str, Any] | None = Field(None, description="Hypertension prediction result")
     obesity: dict[str, Any] | None = Field(None, description="Obesity prediction result")
+    stroke: dict[str, Any] | None = Field(None, description="Stroke prediction result")
+    ckd: dict[str, Any] | None = Field(None, description="CKD prediction result")
     activity: dict[str, Any] | None = Field(None, description="Activity wellness signal or prediction result")
     risk_fusion: dict[str, Any] | None = Field(None, description="Risk Fusion result")
 

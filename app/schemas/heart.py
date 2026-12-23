@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -44,7 +44,7 @@ class HeartPredictionRequest(BaseModel):
 class HeartPredictionResponse(BaseModel):
     disease: Literal["heart_disease"] = "heart_disease"
     risk_score: float = Field(..., description="Estimated Risk Score (0.0 to 1.0)")
-    risk_level: Literal["low", "moderate", "high"] = Field(..., description="Prototype risk category: low (<0.25), moderate (0.25-0.40), high (>=0.40)")
+    risk_level: Literal["low", "moderate", "high", "very_high"] = Field(..., description="Risk category")
     threshold: float = Field(0.40, description="Operating threshold selected from validation set")
     prediction: int = Field(..., description="Binary risk prediction (0 = Low/Moderate Risk, 1 = High Risk)")
     model: str = "XGBoost"
@@ -56,17 +56,19 @@ class FeatureContribution(BaseModel):
     contribution: float = Field(..., description="SHAP feature attribution value")
     direction: Literal["increases_risk", "decreases_risk"] = Field(..., description="Impact direction on risk prediction")
     human_readable: str = Field(..., description="Human-readable explanation of feature impact")
+    actual_value: Any | None = Field(None, description="Actual user input value for this feature")
 
 
 class HeartExplanationResponse(BaseModel):
     disease: Literal["heart_disease"] = "heart_disease"
     risk_score: float
-    risk_level: Literal["low", "moderate", "high"]
+    risk_level: Literal["low", "moderate", "high", "very_high"]
     threshold: float = 0.40
     prediction: int
     model: str = "XGBoost"
     model_version: str = "1.0.0"
-    top_contributors: list[FeatureContribution] = Field(..., description="Top 5 feature contributors to estimated risk score")
+    base_value: float | None = Field(None, description="SHAP baseline expectation value")
+    top_contributors: list[FeatureContribution] = Field(..., description="Top feature contributors to estimated risk score")
 
 
 class HealthCheckResponse(BaseModel):

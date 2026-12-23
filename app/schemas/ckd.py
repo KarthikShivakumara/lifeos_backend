@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -75,10 +75,18 @@ class FeatureContribution(BaseModel):
     contribution: float = Field(..., description="SHAP feature attribution value")
     direction: Literal["increases_risk", "decreases_risk"] = Field(..., description="Impact direction on risk prediction")
     human_readable: str = Field(..., description="Human-readable explanation of feature impact")
+    actual_value: Any | None = Field(None, description="Actual user input value for this feature")
 
 
 class CKDExplanationResponse(BaseModel):
     disease: Literal["ckd"] = "ckd"
+    risk_score: float = Field(default=0.0, description="Estimated Calibrated Risk Score")
+    risk_level: Literal["low", "moderate", "high", "very_high"] = Field(default="low", description="Risk level category")
+    threshold: float = Field(default=0.33, description="Operating decision threshold")
+    prediction: int = Field(default=0, description="Binary prediction decision")
+    model: str = Field(default="XGBoost", description="Model architecture")
+    model_version: str = Field(default="1.0.0", description="Model version")
     base_value: float = Field(..., description="SHAP baseline expectation score")
     top_contributions: list[FeatureContribution] = Field(..., description="Ranked feature attributions")
+    top_contributors: list[FeatureContribution] = Field(default=[], description="Ranked feature attributions alias")
     explanation_summary: str = Field(..., description="Summary explanation string")

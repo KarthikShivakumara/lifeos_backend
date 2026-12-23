@@ -18,6 +18,7 @@ from app.schemas.heart import (
     HeartPredictionRequest,
     HeartPredictionResponse,
 )
+from app.core.risk_config import classify_risk_score
 
 
 logger = logging.getLogger("lifeos.heart_service")
@@ -178,13 +179,7 @@ class HeartModelService:
             probs = self.pipeline.predict_proba(df)[:, 1]
             risk_score = round(float(probs[0]), 4)
             prediction = int(risk_score >= self.threshold)
-
-            if risk_score < 0.25:
-                risk_level = "low"
-            elif risk_score < self.threshold:
-                risk_level = "moderate"
-            else:
-                risk_level = "high"
+            risk_level = classify_risk_score(risk_score)
 
             return HeartPredictionResponse(
                 disease="heart_disease",
@@ -207,25 +202,34 @@ class HeartModelService:
         df = self.prepare_input_dataframe(req)
 
         top_contributors: list[FeatureContribution] = []
+        base_value: float | None = None
 
         if self.preprocessor is not None and self.explainer is not None:
             try:
                 X_trans = self.preprocessor.transform(df)
                 shap_obj = self.explainer(X_trans)
                 shap_vals = shap_obj.values[0]
+                if hasattr(shap_obj, "base_values"):
+                    bv = shap_obj.base_values[0]
+                    base_value = round(float(bv[1] if hasattr(bv, "__len__") and len(bv) > 1 else bv), 4)
 
-                # Pair feature names with SHAP values
+                # Pair feature names with SHAP values and actual input values
                 pairs = sorted(zip(self.feature_cols, shap_vals, df.iloc[0].values), key=lambda x: abs(x[1]), reverse=True)
 
                 for feat_name, val, raw_val in pairs[:5]:
+                    if hasattr(raw_val, "item"):
+                        raw_val = raw_val.item()
+                    elif pd.isna(raw_val):
+                        raw_val = None
+
                     contrib_val = round(float(val), 4)
                     direction = "increases_risk" if contrib_val > 0 else "decreases_risk"
                     display_name = FEATURE_NAME_MAP.get(feat_name, feat_name)
 
                     if direction == "increases_risk":
-                        human_msg = f"{display_name} contributed significantly to increasing the model's estimated risk score."
+                        human_msg = f"{display_name} ({raw_val}) contributed significantly to increasing the model's estimated risk score (attribution: {contrib_val:+.4f})."
                     else:
-                        human_msg = f"{display_name} contributed to lowering the model's estimated risk score."
+                        human_msg = f"{display_name} ({raw_val}) contributed to lowering the model's estimated risk score (attribution: {contrib_val:+.4f})."
 
                     top_contributors.append(
                         FeatureContribution(
@@ -233,6 +237,7 @@ class HeartModelService:
                             contribution=contrib_val,
                             direction=direction,
                             human_readable=human_msg,
+                            actual_value=raw_val,
                         )
                     )
             except Exception as err:
@@ -246,6 +251,7 @@ class HeartModelService:
             prediction=pred_resp.prediction,
             model=pred_resp.model,
             model_version=pred_resp.model_version,
+            base_value=base_value,
             top_contributors=top_contributors,
         )
 
